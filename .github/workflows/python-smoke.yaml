@@ -48,5 +48,11 @@ jobs:
       - name: Compile integration
         run: python -m compileall custom_components/pymc_repeater
 
+      - name: Install dashboard test dependencies
+        run: |
+          python -m pip install --only-binary=:all: PyYAML==6.0.4 Jinja2==3.1.6
+          # Fail here rather than silently skipping the dashboard tests.
+          python -c "import yaml; from jinja2 import Environment"
+
       - name: Run contract tests
         run: python -m unittest discover -s tests -v
