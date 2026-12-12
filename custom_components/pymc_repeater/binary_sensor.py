@@ -18,6 +18,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import slugify
 
 from .const import DOMAIN
+from .monitoring import acl_read_only_password, reading_usable
 from .sensor import (
     PyMCBaseEntity,
     _companion_items,
@@ -43,6 +44,39 @@ def _any_mqtt_connected(data: dict[str, Any]) -> bool:
 
 
 BINARY_SENSORS: tuple[PyMCBinarySensorDescription, ...] = (
+    PyMCBinarySensorDescription(
+        key="mcp_enabled",
+        translation_key="mcp_enabled",
+        name="MCP enabled",
+        icon="mdi:server",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: _nested(data, "stats", "mcp", "enabled"),
+    ),
+    PyMCBinarySensorDescription(
+        key="mcp_running",
+        translation_key="mcp_running",
+        name="MCP running",
+        icon="mdi:server-network",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: _nested(data, "stats", "mcp", "running"),
+    ),
+    PyMCBinarySensorDescription(
+        key="mcp_problem",
+        translation_key="mcp_problem",
+        name="MCP problem",
+        icon="mdi:server-network-off",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        value_fn=lambda data: _nested(data, "stats", "mcp", "problem"),
+    ),
+    PyMCBinarySensorDescription(
+        key="acl_read_only_password",
+        translation_key="acl_read_only_password",
+        name="ACL read-only password configured",
+        icon="mdi:lock-check-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=acl_read_only_password,
+    ),
     PyMCBinarySensorDescription(
         key="radio_problem",
         translation_key="radio_problem",
@@ -446,7 +480,7 @@ class PyMCExternalSensorOkBinarySensor(PyMCBaseEntity, BinarySensorEntity):
         return super().available and self._get_reading() is not None
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         reading = self._get_reading() or {}
         return bool(reading.get("ok"))
 
@@ -483,12 +517,15 @@ class PyMCExternalSensorFlagBinarySensor(PyMCExternalSensorOkBinarySensor):
 
     @property
     def available(self) -> bool:
-        reading = self._get_reading()
-        payload = reading.get("data") if isinstance(reading, dict) else None
-        return super().available and isinstance(payload, dict) and self._field in payload
+        return super().available and self.is_on is not None
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         reading = self._get_reading() or {}
-        payload = reading.get("data") or {}
-        return bool(payload.get(self._field)) if isinstance(payload, dict) else False
+        interval = _nested(self.coordinator.data, "stats", "sensors", "poll_interval_seconds")
+        if not reading_usable(reading, interval):
+            return None
+        payload = reading.get("data")
+        value = payload.get(self._field) if isinstance(payload, dict) else None
+        # A missing radio can retain a null key on an otherwise successful poll.
+        return value if isinstance(value, bool) else None

@@ -51,6 +51,11 @@
   },
   "entity": {
     "sensor": {
+      "gnss_used": {"name": "GNSS {system} used"},
+      "mcp_status": {"name": "MCP status"},
+      "requested_tx_power": {"name": "Requested TX power"},
+      "modem_tx_power": {"name": "Modem TX power"},
+      "mcp_reason": {"name": "MCP reason"},
       "radio_channel_utilization": {"name": "Channel utilization"},
       "radio_current_channel_airtime": {"name": "Current channel airtime"},
       "radio_max_channel_airtime": {"name": "Maximum channel airtime"},
@@ -182,6 +187,10 @@
       }
     },
     "binary_sensor": {
+      "mcp_enabled": {"name": "MCP enabled"},
+      "mcp_running": {"name": "MCP running"},
+      "mcp_problem": {"name": "MCP problem"},
+      "acl_read_only_password": {"name": "ACL read-only password configured"},
       "radio_problem": {"name": "Radio problem"},
       "mqtt_handler_active": {
         "name": "MQTT handler active"

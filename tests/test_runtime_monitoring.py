@@ -115,22 +115,136 @@ class RuntimeMonitoringTests(unittest.TestCase):
             asyncio.run(entity.async_install(None, False))
         self.assertEqual(calls, [], 'reading status and rejected installs never call backend')
 
-    def test_existing_measurement_becomes_unavailable_when_stale(self):
+    @staticmethod
+    def external_entities():
         helpers = runpy.run_path(str(COMPONENT / 'monitoring.py'))
         tree = ast.parse((COMPONENT / 'sensor.py').read_text())
         wanted = {'PyMCExternalSensorMetricSensor', '_external_sensor_readings',
                   '_external_sensor_identity', '_external_sensor_payload',
                   '_normalize_external_sensor_value', '_nested'}
         nodes = [node for node in tree.body if getattr(node, 'name', None) in wanted]
+        flags = ast.parse((COMPONENT / 'binary_sensor.py').read_text())
+        nodes.extend(node for node in flags.body if isinstance(node, ast.ClassDef)
+                     and node.name in {'PyMCExternalSensorOkBinarySensor', 'PyMCExternalSensorFlagBinarySensor'})
         ns = dict(helpers, PyMCBaseEntity=Base, SensorEntity=type('Sensor', (), {}),
+                  BinarySensorEntity=type('Binary', (), {}),
                   EntityCategory=SimpleNamespace(DIAGNOSTIC='diagnostic'),
                   SensorStateClass=SimpleNamespace(MEASUREMENT='measurement'),
                   PERCENTAGE='%', UnitOfTime=SimpleNamespace(MINUTES='min'),
                   slugify=lambda text: text.lower().replace(' ', '_'))
         nodes.insert(0, ast.ImportFrom(module='__future__', names=[ast.alias(name='annotations')], level=0))
         exec(compile(ast.fix_missing_locations(ast.Module(body=nodes, type_ignores=[])), 'sensor.py', 'exec'), ns)
+        return ns
+
+    def test_modem_radio_units_and_statistics_preserve_field_identity(self):
+        ns = self.external_entities()
+        # Repeater modem_radios.py reuses scalar names for RF1 only.
+        fields = {
+            'radio/frequency_hz': (906875000, 'Hz'), 'radio/frequency_mhz': (906.875, 'MHz'),
+            'radio/bandwidth_hz': (250000, 'Hz'), 'radio/bandwidth_khz': (250, 'kHz'),
+            'radio/tx_power_dbm': (0, 'dBm'), 'counters/last_rssi_dbm': (-89, 'dBm'),
+            'counters/last_snr_db': (-10, 'dB'), 'counters/noise_floor_dbm': (-80.9, 'dBm'),
+        }
+        entry = SimpleNamespace(unique_id='entry')
+        reading = {'name': 'duo', 'type': 'openhop_modem', 'ok': True,
+                   'timestamp': ns['time'](), 'data': {}, 'poll_interval_seconds': 60}
+        coordinator = SimpleNamespace(last_update_success=True, data={
+            'stats': {'sensors': {'readings': [reading]}}})
+
+        def metric(field):
+            return ns['PyMCExternalSensorMetricSensor'](entry, coordinator, reading, field)
+
+        ids = set()
+        for slot in range(4):
+            for path, (value, unit) in fields.items():
+                field = f'modem:/radios/{slot}/{path}' if slot else path.split('/')[1]
+                reading['data'][field] = value
+                entity = metric(field)
+                self.assertNotIn(entity._attr_unique_id, ids)
+                ids.add(entity._attr_unique_id)
+                self.assertEqual(entity._attr_native_unit_of_measurement, unit, field)
+                self.assertEqual(entity._attr_state_class, 'measurement', field)
+                self.assertTrue(entity.available)
+                self.assertEqual(entity.native_value, value)
+                reading['data'][field] = None
+                self.assertFalse(entity.available)
+
+    def test_modem_units_are_scoped_to_known_paths_and_aliases(self):
+        ns = self.external_entities()
+        entry = SimpleNamespace(unique_id='entry')
+        path = 'modem:/radios/1/counters/last_snr_db'
+
+        def metric(kind, field):
+            return ns['PyMCExternalSensorMetricSensor'](
+                entry, None, {'type': kind, 'name': 'duo'}, field)
+
+        legacy = metric('pymc_modem', path)
+        self.assertEqual(legacy._attr_native_unit_of_measurement, 'dB')
+        self.assertEqual(legacy._attr_unique_id, metric('openhop_modem', path)._attr_unique_id)
+        self.assertIsNone(metric('other', path)._attr_native_unit_of_measurement)
+        for field in ('modem:/radios/4/counters/last_snr_db', 'modem:/radios/1/radio/last_snr_db',
+                      'modem:/radios/1/tcp_port', 'modem:/radios/1/counters/rx_packets',
+                      'modem:/telemetry/last_snr_db'):
+            entity = metric('openhop_modem', field)
+            self.assertIsNone(entity._attr_native_unit_of_measurement, field)
+            self.assertIsNone(entity._attr_state_class, field)
+
+    def test_modem_flag_distinguishes_removed_slot_from_false(self):
+        ns = self.external_entities()
+        field = 'modem:/radios/1/ready'
+        reading = {'name': 'duo', 'type': 'openhop_modem', 'ok': True,
+                   'timestamp': ns['time'](), 'data': {field: True}}
+        coordinator = SimpleNamespace(last_update_success=True, data={
+            'stats': {'sensors': {'readings': [reading], 'poll_interval_seconds': 15}}})
+        flag = ns['PyMCExternalSensorFlagBinarySensor'](
+            SimpleNamespace(unique_id='entry'), coordinator, reading, field)
+        self.assertTrue(flag.available)
+        self.assertIs(flag.is_on, True)
+        # A successful modem poll retains missing keys with null values.
+        for data in ({field: None}, {}, {field: 0}, {field: 'false'}, None):
+            with self.subTest(data=data):
+                reading['data'] = data
+                self.assertFalse(flag.available)
+                self.assertIsNone(flag.is_on)
+        reading['data'] = {field: False}
+        self.assertTrue(flag.available)
+        self.assertIs(flag.is_on, False)
+
+    def test_stale_modem_flags_recover_without_masking_read_failures(self):
+        ns = self.external_entities()
+        entry = SimpleNamespace(unique_id='entry')
+        field = 'modem:/radios/2/ready'
+        now = ns['time']()
+        reading = {'name': 'test', 'type': 'pymc_modem', 'ok': True,
+                   'timestamp': now - 90, 'data': {field: True}, 'poll_interval_seconds': 60}
+        sensors = {'readings': [reading], 'poll_interval_seconds': 15}
+        coordinator = SimpleNamespace(last_update_success=True, data={'stats': {'sensors': sensors}})
+        flag = ns['PyMCExternalSensorFlagBinarySensor'](entry, coordinator, reading, field)
+        status = ns['PyMCExternalSensorOkBinarySensor'](entry, coordinator, reading)
+        self.assertTrue(flag.available)  # The reading's own cadence takes precedence.
+        self.assertIs(flag.is_on, True)
+        for change in ({'timestamp': 1}, {'timestamp': None}, {'poll_interval_seconds': None},
+                       {'ok': False}):
+            with self.subTest(change=change):
+                sensors['readings'] = [{**reading, **change}]
+                self.assertFalse(flag.available)
+                self.assertIsNone(flag.is_on)
+                self.assertTrue(status.available)
+                self.assertIs(status.is_on, change.get('ok', True))
+        sensors['readings'] = []
+        self.assertFalse(flag.available)
+        self.assertIsNone(flag.is_on)
+        self.assertFalse(status.available)
+        sensors['readings'] = [reading]
+        self.assertTrue(flag.available)
+        self.assertIs(flag.is_on, True)
+        coordinator.last_update_success = False
+        self.assertFalse(flag.available)
+
+    def test_existing_measurement_becomes_unavailable_when_stale(self):
+        ns = self.external_entities()
         reading = {'name': 'modem', 'type': 'openhop_modem', 'ok': True,
-                   'timestamp': helpers['time'](), 'data': {'battery_percent': 90}}
+                   'timestamp': ns['time'](), 'data': {'battery_percent': 90}}
         coordinator = SimpleNamespace(last_update_success=True, data={
             'stats': {'sensors': {'readings': [reading], 'poll_interval_seconds': 15}}})
         entry = SimpleNamespace(unique_id='entry', entry_id='fallback')
@@ -141,12 +255,25 @@ class RuntimeMonitoringTests(unittest.TestCase):
         self.assertIn('pymc_modem', entity._attr_unique_id)
         reading['timestamp'] = 1
         self.assertFalse(entity.available)
-        reading['timestamp'] = helpers['time']()
+        reading['timestamp'] = ns['time']()
         reading['ok'] = False
         self.assertFalse(entity.available)
         reading['ok'] = True
         reading['data']['battery_percent'] = float('nan')
         self.assertFalse(entity.available)
+
+        # BME680 omits resistance until the heater stabilizes.
+        reading.update(name='environment', type='bme680', data={'gas_resistance_ohm': 45821})
+        gas = ns['PyMCExternalSensorMetricSensor'](entry, coordinator, reading, 'gas_resistance_ohm')
+        self.assertEqual(gas._attr_native_unit_of_measurement, 'Ω')
+        self.assertEqual(gas._attr_state_class, 'measurement')
+        self.assertIsNone(gas._attr_device_class)
+        self.assertTrue(gas.available)
+        self.assertEqual(gas.native_value, 45821)
+        reading['timestamp'] = 1
+        self.assertFalse(gas.available)
+        reading.update(timestamp=ns['time'](), data={})
+        self.assertFalse(gas.available)
 
     def test_snapshot_discovery_late_sources_removal_and_stable_ids(self):
         import json

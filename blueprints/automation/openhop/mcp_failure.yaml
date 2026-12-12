@@ -1,0 +1,34 @@
+blueprint:
+  name: "openHop: MCP listener failure"
+  description: >-
+    Select the Repeater's MCP problem entity. Alert only after a sustained
+    failure of an enabled listener. A disabled listener or an unavailable
+    Repeater does not trigger this alert. Restarting Home Assistant or
+    reloading automations resets the timer.
+  domain: automation
+  input:
+    entity:
+      name: MCP problem
+      selector:
+        entity:
+          integration: pymc_repeater
+          domain: binary_sensor
+          device_class: problem
+    duration:
+      name: Sustained duration
+      default:
+        minutes: 5
+      selector:
+        duration: {}
+    actions:
+      name: Actions to run
+      selector:
+        action: {}
+trigger:
+  - platform: state
+    entity_id: !input entity
+    to: "on"
+    for: !input duration
+condition: []
+action: !input actions
+mode: single

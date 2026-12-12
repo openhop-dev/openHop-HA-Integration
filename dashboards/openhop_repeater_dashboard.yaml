@@ -347,6 +347,12 @@ sections:
       - entity: button.REPEATER_SLUG_install_latest_update
         name: Install Latest Update
         icon: mdi:download-circle
+    - type: button
+      show_icon: false
+      name: Bundled release notes · read-only
+      tap_action:
+        action: perform-action
+        perform_action: script.openhop_example_get_release_notes
     grid_options:
       columns: full
       rows: auto
@@ -536,6 +542,11 @@ sections:
         name: API last success
       - entity: sensor.REPEATER_SLUG_radio_status
         name: Aggregate radio status
+      # Parent-level values; do not repeat these for each radio child.
+      - entity: sensor.REPEATER_SLUG_requested_tx_power
+        name: Requested TX power
+      - entity: sensor.REPEATER_SLUG_modem_tx_power
+        name: Modem-reported TX power
       - entity: binary_sensor.REPEATER_SLUG_radio_problem
         name: Aggregate radio problem
       - entity: binary_sensor.REPEATER_SLUG_component_stats_problem
@@ -550,6 +561,20 @@ sections:
         name: Plugin summary problem
       - entity: binary_sensor.REPEATER_SLUG_component_update_status_problem
         name: Update status problem
+    - type: entities
+      title: MCP Listener
+      show_header_toggle: false
+      entities:
+      - entity: binary_sensor.REPEATER_SLUG_mcp_enabled
+        name: Enabled
+      - entity: binary_sensor.REPEATER_SLUG_mcp_running
+        name: Running
+      - entity: sensor.REPEATER_SLUG_mcp_status
+        name: Status
+      - entity: sensor.REPEATER_SLUG_mcp_reason
+        name: Reason
+      - entity: binary_sensor.REPEATER_SLUG_mcp_problem
+        name: Problem
     grid_options:
       columns: full
       rows: auto
@@ -648,6 +673,9 @@ sections:
         name: Modem age
       - entity: binary_sensor.REPEATER_SLUG_reading_modem_pymc_modem_stale
         name: Modem stale
+      # Example BME680 named environment. Replace the full ID or remove this row.
+      - entity: sensor.REPEATER_SLUG_sensor_environment_gas_resistance_ohm
+        name: Gas resistance
     grid_options:
       columns: full
       rows: auto
@@ -944,6 +972,8 @@ sections:
       - entity: sensor.REPEATER_SLUG_acl_clients
         name: ACL Clients
         icon: mdi:account-lock
+      - entity: binary_sensor.REPEATER_SLUG_acl_read_only_password_configured
+        name: Repeater read-only password configured
       - entity: sensor.REPEATER_SLUG_registered_identities
         name: Registered Identities
         icon: mdi:card-account-details
@@ -1007,6 +1037,15 @@ sections:
       - type: divider
       - entity: sensor.REPEATER_SLUG_gps_satellites_used
         name: Satellites Used
+      # Optional: match exact GNSS entities reported by this receiver.
+      - entity: sensor.REPEATER_SLUG_gnss_gps_used
+        name: GPS used
+      - entity: sensor.REPEATER_SLUG_gnss_glonass_used
+        name: GLONASS used
+      - entity: sensor.REPEATER_SLUG_gnss_galileo_used
+        name: Galileo used
+      - entity: sensor.REPEATER_SLUG_gnss_beidou_used
+        name: BeiDou used
       - entity: sensor.REPEATER_SLUG_gps_satellites_in_view
         name: Satellites In View
       - entity: sensor.REPEATER_SLUG_gps_hdop

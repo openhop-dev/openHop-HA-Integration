@@ -2,6 +2,29 @@
 # Replace EXAMPLE_CONFIG_ENTRY_ID with the actual integration entry ID, not REPEATER_SLUG.
 # Rename openhop_example_ IDs and matching dashboard targets for each Repeater.
 # No schedule is installed. Responses stay in script traces, never sensor attributes.
+openhop_example_get_release_notes:
+  alias: "openHop example: bundled release notes (read-only)"
+  mode: single
+  sequence:
+    - service: pymc_repeater.get_release_notes
+      data:
+        config_entry_id: EXAMPLE_CONFIG_ENTRY_ID
+      response_variable: result
+    - service: persistent_notification.create
+      data:
+        title: openHop bundled release notes
+        message: >-
+          {% set release = result.get('release') %}
+          {% if release is not mapping %}
+            No bundled release notes are available.
+          {% else %}
+            {{ 'Installed release' if result.get('applicable') is true else 'Preview only' }}.
+            {% set content = release.get('content', {}).get('en', {}) %}
+            Highlights: {{ content.get('highlights', []) | count }};
+            fixes: {{ content.get('fixes', []) | count }}.
+            See the script trace for the full notes. No update check was requested.
+          {% endif %}
+
 openhop_example_get_plugin_catalogue:
   alias: "openHop example: catalogue check (read-only)"
   mode: single

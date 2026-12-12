@@ -38,7 +38,7 @@ class DashboardManagementTests(unittest.TestCase):
         self.assertTrue(SCRIPTS.exists(), "response-only dashboard calls need companion scripts")
         text = SCRIPTS.read_text()
         dashboard = (ROOT / "dashboards/openhop_repeater_dashboard.yaml").read_text()
-        for action in ("get_plugin_catalogue", "check_plugin_updates"):
+        for action in ("get_plugin_catalogue", "check_plugin_updates", "get_release_notes"):
             self.assertIn("pymc_repeater." + action, text)
             self.assertIn("script.openhop_example_" + action, dashboard)
         self.assertIn("EXAMPLE_CONFIG_ENTRY_ID", text)
