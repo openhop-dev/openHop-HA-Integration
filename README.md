@@ -435,8 +435,10 @@ Do not publish your admin password, JWT secret, Home Assistant token, or Repeate
 
 Version 1.4.0 adds MCP listener health, requested versus modem-reported TX
 power, satellite counts per GNSS constellation, BME680 gas resistance in Ω,
-and a Repeater ACL read-only password indicator. These use existing polls
-and GPS events. No new credentials or configuration are required. See
+and a Repeater ACL read-only password indicator. Secondary modem radios now
+have measurement units and statistics. Missing or stale radio flags show as
+unavailable, not off or stuck on. These changes use existing polls and GPS
+events. No new credentials or configuration are required. See
 [monitoring details](docs/operational-monitoring.md#repeater-dev-additions-in-140)
 for availability rules. Match the example GNSS and BME680 rows to your own
 entities or remove them if your receiver or sensor does not report them.

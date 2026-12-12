@@ -1809,6 +1809,17 @@ class PyMCExternalSensorMetricSensor(PyMCBaseEntity, SensorEntity):
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
+    # Only these fixed modem paths have the same semantics as the RF1 scalars.
+    # Never collapse the full key used for lookup or entity identity.
+    _MODEM_RADIO_HINTS = {
+        f"modem:/radios/{slot}/{group}/{field}": field
+        for slot in range(4)
+        for group, fields in (
+            ("radio", ("frequency_hz", "frequency_mhz", "bandwidth_hz", "bandwidth_khz", "tx_power_dbm")),
+            ("counters", ("last_rssi_dbm", "last_snr_db", "noise_floor_dbm")),
+        )
+        for field in fields
+    }
     _UNIT_HINTS = {
         "battery_percent": PERCENTAGE,
         "battery_percentage": PERCENTAGE,
@@ -1881,9 +1892,12 @@ class PyMCExternalSensorMetricSensor(PyMCBaseEntity, SensorEntity):
             f"{entry.unique_id or entry.entry_id}_external_sensor_"
             f"{self._identity}_{slugify(field) or 'value'}"
         )
-        self._attr_icon = self._ICON_HINTS.get(field, "mdi:chip")
-        self._attr_native_unit_of_measurement = self._UNIT_HINTS.get(field)
-        self._attr_device_class = measurement_class(field) if self._attr_native_unit_of_measurement else None
+        hint = field
+        if self._sensor_type in ("openhop_modem", "pymc_modem"):
+            hint = self._MODEM_RADIO_HINTS.get(field, field)
+        self._attr_icon = self._ICON_HINTS.get(hint, "mdi:chip")
+        self._attr_native_unit_of_measurement = self._UNIT_HINTS.get(hint)
+        self._attr_device_class = measurement_class(hint) if self._attr_native_unit_of_measurement else None
         self._attr_state_class = (
             SensorStateClass.MEASUREMENT if self._attr_native_unit_of_measurement else None
         )

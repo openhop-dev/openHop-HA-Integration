@@ -4,6 +4,8 @@
 
 - added mcp listener health, status and reason sensors plus a sustained failure alert blueprint
 - separated requested and modem-reported tx power without attributing node values to individual radios
+- added units and measurement statistics for secondary modem radios
+- marked missing, failed or stale sensor flags unavailable instead of reporting false states
 - added per-constellation satellite counts and bme680 gas resistance statistics in ohms
 - exposed repeater read-only password configuration and counted shared logins in complete acl client responses
 - added on-demand bundled release notes and optional neighbor ping results for automations

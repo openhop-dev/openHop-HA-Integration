@@ -18,7 +18,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import slugify
 
 from .const import DOMAIN
-from .monitoring import acl_read_only_password
+from .monitoring import acl_read_only_password, reading_usable
 from .sensor import (
     PyMCBaseEntity,
     _companion_items,
@@ -480,7 +480,7 @@ class PyMCExternalSensorOkBinarySensor(PyMCBaseEntity, BinarySensorEntity):
         return super().available and self._get_reading() is not None
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         reading = self._get_reading() or {}
         return bool(reading.get("ok"))
 
@@ -517,12 +517,15 @@ class PyMCExternalSensorFlagBinarySensor(PyMCExternalSensorOkBinarySensor):
 
     @property
     def available(self) -> bool:
-        reading = self._get_reading()
-        payload = reading.get("data") if isinstance(reading, dict) else None
-        return super().available and isinstance(payload, dict) and self._field in payload
+        return super().available and self.is_on is not None
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         reading = self._get_reading() or {}
-        payload = reading.get("data") or {}
-        return bool(payload.get(self._field)) if isinstance(payload, dict) else False
+        interval = _nested(self.coordinator.data, "stats", "sensors", "poll_interval_seconds")
+        if not reading_usable(reading, interval):
+            return None
+        payload = reading.get("data")
+        value = payload.get(self._field) if isinstance(payload, dict) else None
+        # A missing radio can retain a null key on an otherwise successful poll.
+        return value if isinstance(value, bool) else None
