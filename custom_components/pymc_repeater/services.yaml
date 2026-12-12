@@ -300,9 +300,23 @@ update_all_plugins:
       selector:
         boolean:
 
+get_release_notes:
+  name: Get Repeater release notes
+  description: >-
+    Read notes bundled with the installed Repeater. When applicable is false,
+    release is a preview or null. This does not check for updates.
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: pymc_repeater
+
 ping_neighbor:
   name: Ping neighbor
-  description: Send a ping to a neighbor by hash/path ID.
+  description: >-
+    Transmit a neighbor ping using a one- or two-byte hash. Current Repeaters
+    require a returned trace. Request a response for RTT (ms), RSSI, SNR (dB)
+    and the returned path. Three-byte mode is not supported.
   fields:
     config_entry_id:
       selector:
@@ -570,7 +584,11 @@ db_purge:
 
 update_radio_config:
   name: Update radio config
-  description: Send a raw radio config payload to the Repeater API. Current dev builds accept radio_id for multi-radio targeting and direct_advert_interval_hours for the additional advert schedule.
+  description: >-
+    Send a raw radio config payload. Current Repeaters accept radio_id for
+    multi-radio targeting, direct_advert_interval_hours for the additional
+    advert schedule and preamble_length (1–255 whole symbols). Resolve pending
+    radio changes on the Repeater before editing again.
   fields:
     config_entry_id:
       selector:
@@ -1012,7 +1030,9 @@ get_adverts_count_by_contact_type:
 
 get_acl_clients:
   name: Get ACL clients
-  description: Return authenticated ACL clients, optionally filtered to one identity.
+  description: >-
+    Return ACL clients, optionally filtered by identity. Complete results with
+    shared_login flags include shared_login_count. Client details may appear in traces.
   fields:
     config_entry_id:
       selector:

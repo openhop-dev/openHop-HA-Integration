@@ -9,7 +9,8 @@ from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 
 from .const import CONF_RADIO_ID_ALIASES, DOMAIN, MANUFACTURER
 from .monitoring import (
-    RADIO_FIELDS, RADIO_TELEMETRY, charge_state, plugin_problem, radio_inventory,
+    GNSS_SYSTEMS, RADIO_FIELDS, RADIO_TELEMETRY, charge_state, gnss_counts,
+    plugin_problem, radio_inventory,
     radio_telemetry, reading_age, reading_stale,
 )
 from .sensor import PyMCBaseEntity, _external_sensor_identity, _external_sensor_readings, _nested
@@ -29,6 +30,8 @@ def _snapshot(coordinator, binary: bool) -> dict:
             )
     else:
         values[("component", "api", "last_success")] = getattr(coordinator, "last_successful_poll", None)
+        for system, count in gnss_counts(data.get("gps")).items():
+            values[("gnss", system, "used")] = count
         entry = getattr(coordinator, "config_entry", None)
         aliases = entry.options.get(CONF_RADIO_ID_ALIASES, {}) if entry is not None else {}
         # Invalid stored values fail closed, never create replacement identities.
@@ -129,6 +132,12 @@ class MonitoringSensor(MonitoringEntity, SensorEntity):
 
     def __init__(self, entry, coordinator, key) -> None:
         super().__init__(entry, coordinator, key)
+        if key[0] == "gnss":
+            self._attr_name = f"GNSS {GNSS_SYSTEMS[key[1]]} used"
+            self._attr_icon = "mdi:satellite-uplink"
+            self._attr_translation_key = "gnss_used"
+            self._attr_translation_placeholders = {"system": GNSS_SYSTEMS[key[1]]}
+            self._attr_state_class = SensorStateClass.MEASUREMENT
         if key[0] == "radio":
             self._attr_native_unit_of_measurement = {"frequency": "Hz", "bandwidth": "Hz", "tx_power": "dBm"}.get(key[2])
             if key[2] in RADIO_TELEMETRY:

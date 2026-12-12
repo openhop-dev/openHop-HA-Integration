@@ -243,6 +243,7 @@ replace `/blob/main/` with `/blob/dev/` in the import URL.
 | [Repeater unavailable](https://github.com/openhop-dev/openHop-HA-Integration/blob/main/blueprints/automation/openhop/unavailable.yaml) | A sensor that becomes unavailable when the Repeater disconnects |
 | [MQTT disconnected](https://github.com/openhop-dev/openHop-HA-Integration/blob/main/blueprints/automation/openhop/broker_disconnected.yaml) | An individual broker connectivity entity you intend to keep connected, not the aggregate any-broker entity |
 | [Stale sensor](https://github.com/openhop-dev/openHop-HA-Integration/blob/main/blueprints/automation/openhop/stale_sensor.yaml) | The source stale problem sensor |
+| [MCP listener failure](https://github.com/openhop-dev/openHop-HA-Integration/blob/main/blueprints/automation/openhop/mcp_failure.yaml) | MCP problem; an intentionally disabled listener does not raise an alert |
 | [Plugin failure](https://github.com/openhop-dev/openHop-HA-Integration/blob/main/blueprints/automation/openhop/plugin_failure.yaml) | The individual plugin problem sensor |
 | [Update available](https://github.com/openhop-dev/openHop-HA-Integration/blob/main/blueprints/automation/openhop/update_available.yaml) | The update-available binary sensor |
 
@@ -287,6 +288,35 @@ Explicit `sent: false` raises an action error; older responses without `sent`
 remain compatible. Results are never automatically polled or stored in entities.
 
 The raw radio-config action accepts the Repeater dev `radio_id` field for multi-radio targeting and `direct_advert_interval_hours` for the additional advert schedule. The raw MQTT-config action accepts custom `base_topic` values and neighbor-publisher settings supported by current Repeater dev builds.
+
+### Repeater dev actions in 1.4.0
+
+- `pymc_repeater.get_release_notes` returns `installed`, `applicable` and
+  `release` **on demand**. A null release means no notes are bundled. When
+  `applicable` is false, any notes are a preview, not a match for this build.
+  These are not notes for an offered update. The dashboard's optional wrapper
+  shows a summary and leaves the full response in the script trace.
+- `pymc_repeater.ping_neighbor` still works without a response. Add
+  `response_variable` to receive `target_id`, `rtt_ms`, `rssi`, `snr_db`,
+  `path`, `tag` and `path_hash_mode` where supported. This **transmits** a
+  trace. Current Repeaters require a matching return and support one- or
+  two-byte hashes, not three. Timeouts and invalid modes raise action errors.
+- `pymc_repeater.get_acl_clients` includes shared-login flags and a count for
+  complete results on supported versions. Use `identity_name` to limit scope.
+  Treat client details in automation traces as private.
+- `pymc_repeater.update_radio_config` accepts `preamble_length` in the payload
+  (1–255 whole symbols). If a radio or CAD edit conflicts with pending radio
+  settings, review them in the Repeater WebUI before restarting or restoring.
+  The integration never retries the edit automatically.
+
+Example read-only script step (select your entry if more than one is configured):
+
+```yaml
+- service: pymc_repeater.get_release_notes
+  data:
+    config_entry_id: EXAMPLE_CONFIG_ENTRY_ID
+  response_variable: notes
+```
 
 ### Radio diagnostics and rate-history actions
 
@@ -402,6 +432,14 @@ Do not publish your admin password, JWT secret, Home Assistant token, or Repeate
 - [Issue tracker](https://github.com/openhop-dev/openHop-HA-Integration/issues)
 
 ## Operational monitoring
+
+Version 1.4.0 adds MCP listener health, requested versus modem-reported TX
+power, satellite counts per GNSS constellation, BME680 gas resistance in Ω,
+and a Repeater ACL read-only password indicator. These use existing polls
+and GPS events. No new credentials or configuration are required. See
+[monitoring details](docs/operational-monitoring.md#repeater-dev-additions-in-140)
+for availability rules. Match the example GNSS and BME680 rows to your own
+entities or remove them if your receiver or sensor does not report them.
 
 Version 1.3.1 adds **MQTT session messages sent** and **MQTT session payload
 sent** sensors using the existing status poll, both for each named MQTT broker

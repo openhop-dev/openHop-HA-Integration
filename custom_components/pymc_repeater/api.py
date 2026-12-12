@@ -665,8 +665,38 @@ class PyMCRepeaterApiClient:
         return await self._async_plugin_upgrade_batch(force_refresh=force_refresh)
 
     async def async_get_stats(self) -> dict[str, Any]:
-        """Return the base repeater stats payload."""
-        return await self._async_request_json("GET", "/api/stats", auth="api_token")
+        """Keep the listener's operational flags, not its address or permissions."""
+        stats = await self._async_request_json("GET", "/api/stats", auth="api_token")
+        if not isinstance(stats, dict):
+            raise PyMCRepeaterApiError("Invalid Repeater statistics")
+        if "mcp" not in stats:
+            return stats
+        stats = dict(stats)
+        mcp = stats.pop("mcp")
+        if isinstance(mcp, dict) and not stats.get("error") and stats.get("success") is not False:
+            stats["mcp"] = self._mcp_health(mcp)
+        return stats
+
+    @staticmethod
+    def _mcp_health(mcp: dict[str, Any]) -> dict[str, Any]:
+        """Distinguish explicit listener failures from disabled and transitional states."""
+        enabled, state, reason = mcp.get("enabled"), mcp.get("state"), mcp.get("reason")
+        states = ("disabled", "starting", "running", "failed", "stopping", "stopped")
+        if type(enabled) is not bool or state not in states:
+            return {}
+        health = {
+            "enabled": enabled,
+            "state": state,
+            "running": state == "running",
+            "problem": enabled and state in ("failed", "stopped"),
+        }
+        if reason in (
+            "disabled", "starting", "ready", "stopping", "stopped", "invalid_config",
+            "missing_dependency", "startup_failed", "auth_state_unavailable", "bind_failed",
+            "listener_failed", "listener_stopped", "startup_cancelled", "resource_close_failed",
+        ):
+            health["reason"] = reason
+        return health
 
     async def async_get_hardware_stats(self) -> dict[str, Any]:
         """Return hardware stats."""
@@ -950,6 +980,23 @@ class PyMCRepeaterApiClient:
         """Return room server stats."""
         return await self._async_request_wrapped("GET", "/api/room_stats")
 
+    async def async_get_release_notes(self) -> dict[str, Any]:
+        """Read local notes (possibly a preview), never trigger an update check."""
+        payload = await self._async_request_json(
+            "GET", "/api/update/release_notes", auth="api_token", max_response_bytes=1024 * 1024
+        )
+        if not isinstance(payload, dict) or payload.get("success") is False:
+            raise PyMCRepeaterApiError("Cannot retrieve bundled Repeater release notes")
+        notes = payload.get("data", payload)
+        if not isinstance(notes, dict) or "release" not in notes:
+            raise PyMCRepeaterApiError("Invalid Repeater release notes")
+        installed, applicable, release = notes.get("installed"), notes.get("applicable"), notes["release"]
+        if (not isinstance(installed, str) or not installed.strip() or type(applicable) is not bool
+                or (release is not None and not isinstance(release, dict))
+                or (applicable and not release)):
+            raise PyMCRepeaterApiError("Invalid Repeater release notes")
+        return {"installed": installed, "applicable": applicable, "release": release}
+
     async def async_get_update_status(self) -> dict[str, Any]:
         """Return repeater update status."""
         return await self._async_request_wrapped("GET", "/api/update/status")
@@ -1113,7 +1160,16 @@ class PyMCRepeaterApiClient:
             params["identity_hash"] = identity_hash
         if identity_name:
             params["identity_name"] = identity_name
-        return await self._async_request_wrapped("GET", "/api/acl_clients", params=params)
+        result = await self._async_request_wrapped("GET", "/api/acl_clients", params=params)
+        if not isinstance(result, dict):
+            raise PyMCRepeaterApiError("Invalid ACL client response")
+        rows = result.get("clients")
+        # Only current, complete inventories can distinguish zero from unknown.
+        if (isinstance(rows, list) and type(result.get("count")) is int
+                and result["count"] == len(rows) and result.get("store_errors") == {}
+                and all(isinstance(row, dict) and type(row.get("shared_login")) is bool for row in rows)):
+            return {**result, "shared_login_count": sum(row["shared_login"] for row in rows)}
+        return result
 
     @staticmethod
     def validate_acl_permissions(value: Any) -> int:
@@ -1429,10 +1485,26 @@ class PyMCRepeaterApiClient:
             },
         )
 
+    @staticmethod
+    def validate_radio_payload(payload: Any) -> dict[str, Any]:
+        """Preserve raw radio fields while normalizing whole preamble symbols."""
+        if not isinstance(payload, dict):
+            raise PyMCRepeaterApiError("Radio payload must be an object")
+        if "preamble_length" not in payload:
+            return payload
+        value = payload["preamble_length"]
+        if isinstance(value, str) and len(value) <= 3 and value.isascii() and value.isdecimal():
+            value = int(value)
+        try:
+            length = PyMCRepeaterApiClient.validate_query_integer(value, 1, 255)
+        except PyMCRepeaterApiError as err:
+            raise PyMCRepeaterApiError("Preamble length must be 1–255 whole symbols") from err
+        return {**payload, "preamble_length": length}
+
     async def async_update_radio_config(self, payload: dict[str, Any]) -> Any:
-        """Update radio configuration with a raw payload."""
+        """Update radio configuration with a validated payload."""
         return await self._async_request_wrapped(
-            "POST", "/api/update_radio_config", json_body=payload
+            "POST", "/api/update_radio_config", json_body=self.validate_radio_payload(payload)
         )
 
     async def async_update_mqtt_config(self, payload: dict[str, Any]) -> Any:
@@ -1766,6 +1838,17 @@ class PyMCRepeaterApiClient:
                             f"Authentication failed for {path}"
                         )
                     if response.status >= 400:
+                        if response.status == 409 and path in ("/api/update_radio_config", "/api/save_cad_settings"):
+                            try:
+                                conflict = await response.json(content_type=None)
+                            except (ValueError, RecursionError):
+                                conflict = None
+                            if isinstance(conflict, dict) and conflict.get("error_code") == "pending_radio_configuration":
+                                raise PyMCRepeaterApiError(
+                                    "Restart or restore the pending radio configuration on the Repeater "
+                                    "before making another radio or CAD edit."
+                                )
+                            raise PyMCRepeaterApiError(f"HTTP 409 conflict from {path}")
                         if plugin_request:
                             # IPC 504 and conflict 409 must retain ambiguity, not
                             # become generic failures or expose installation logs.

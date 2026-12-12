@@ -5,6 +5,25 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 class ComprehensiveDashboardTests(unittest.TestCase):
+    def test_dev_health_and_installed_release_notes(self):
+        full = (ROOT / 'dashboards/openhop_repeater_dashboard.yaml').read_text()
+        compact = (ROOT / 'dashboards/openhop_operations.yaml').read_text()
+        for view in (full, compact):
+            self.assertIn('binary_sensor.REPEATER_SLUG_mcp_problem', view)
+            self.assertIn('sensor.REPEATER_SLUG_mcp_status', view)
+        for suffix in ('mcp_enabled', 'mcp_running', 'mcp_reason', 'requested_tx_power',
+                       'modem_tx_power', 'acl_read_only_password_configured', 'gnss_gps_used',
+                       'gnss_galileo_used', 'gnss_glonass_used', 'gnss_beidou_used',
+                       'sensor_environment_gas_resistance_ohm'):
+            self.assertIn('REPEATER_SLUG_' + suffix, full)
+        self.assertIn('script.openhop_example_get_release_notes', full)
+        self.assertNotIn('pymc_repeater.get_release_notes', full)
+        self.assertNotIn('effective_endpoint', full + compact)
+        alert = (ROOT / 'blueprints/automation/openhop/mcp_failure.yaml').read_text()
+        for token in ('domain: binary_sensor', 'device_class: problem', 'to: "on"',
+                      'for: !input duration', 'action: !input actions'):
+            self.assertIn(token, alert)
+
     def test_mqtt_session_counters_are_in_existing_broker_card(self):
         text = (ROOT / 'dashboards/openhop_repeater_dashboard.yaml').read_text()
         card = text.split('title: MQTT Brokers', 1)[1].split('grid_options:', 1)[0]

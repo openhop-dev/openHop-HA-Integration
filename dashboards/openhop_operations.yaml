@@ -21,6 +21,8 @@ cards:
       - binary_sensor.REPEATER_SLUG_component_mqtt_status_problem
       - binary_sensor.REPEATER_SLUG_component_plugin_summary_problem
       - sensor.REPEATER_SLUG_failed_plugins
+      - sensor.REPEATER_SLUG_mcp_status
+      - binary_sensor.REPEATER_SLUG_mcp_problem
   - type: markdown
     title: Site-specific monitoring
     content: >-

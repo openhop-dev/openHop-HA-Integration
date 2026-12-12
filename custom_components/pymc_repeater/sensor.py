@@ -310,6 +310,42 @@ class PyMCSensorDescription(SensorEntityDescription):
 
 
 SENSORS: tuple[PyMCSensorDescription, ...] = (
+    PyMCSensorDescription(
+        key="mcp_status",
+        translation_key="mcp_status",
+        name="MCP status",
+        icon="mdi:server-network",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: _nested(data, "stats", "mcp", "state"),
+    ),
+    PyMCSensorDescription(
+        key="mcp_reason",
+        translation_key="mcp_reason",
+        name="MCP reason",
+        icon="mdi:information-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: _nested(data, "stats", "mcp", "reason"),
+    ),
+    PyMCSensorDescription(
+        key="requested_tx_power",
+        translation_key="requested_tx_power",
+        name="Requested TX power",
+        icon="mdi:transmission-tower",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        native_unit_of_measurement="dBm",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda data: finite_number(_nested(data, "stats", "config", "radio", "tx_power")),
+    ),
+    PyMCSensorDescription(
+        key="modem_tx_power",
+        translation_key="modem_tx_power",
+        name="Modem TX power",
+        icon="mdi:transmission-tower",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        native_unit_of_measurement="dBm",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda data: finite_number(_nested(data, "stats", "config", "radio", "tx_power_actual")),
+    ),
     # Aggregate engine counters restart at zero with the Repeater process.
     PyMCSensorDescription(
         key="recv_flood_count",
@@ -1776,6 +1812,7 @@ class PyMCExternalSensorMetricSensor(PyMCBaseEntity, SensorEntity):
     _UNIT_HINTS = {
         "battery_percent": PERCENTAGE,
         "battery_percentage": PERCENTAGE,
+        "gas_resistance_ohm": "Ω",
         "humidity_pct": PERCENTAGE,
         "voltage_v": "V",
         "voltage_mv": "mV",
@@ -1816,6 +1853,7 @@ class PyMCExternalSensorMetricSensor(PyMCBaseEntity, SensorEntity):
         "temperature_c": "mdi:thermometer",
         "die_temperature_c": "mdi:thermometer",
         "temperature_f": "mdi:thermometer",
+        "gas_resistance_ohm": "mdi:omega",
         "humidity_pct": "mdi:water-percent",
         "pressure_hpa": "mdi:gauge",
         "current_ma": "mdi:current-dc",

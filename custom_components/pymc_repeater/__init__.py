@@ -378,8 +378,18 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     hass.services.async_register(
         DOMAIN,
+        "get_release_notes",
+        _async_service_handler(lambda call: _with_api_response(
+            call, lambda api, _: api.async_get_release_notes(), always_return=True,
+        )),
+        schema=vol.Schema({vol.Optional(CONF_ENTRY_ID): str}),
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    hass.services.async_register(
+        DOMAIN,
         SERVICE_PING_NEIGHBOR,
-        _async_service_handler(lambda call: _with_api(
+        _async_service_handler(lambda call: _with_api_response(
             call,
             lambda api, _: api.async_ping_neighbor(
                 target_id=call.data["target_id"],
@@ -396,6 +406,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
                 ),
             }
         ),
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
     hass.services.async_register(
@@ -632,7 +643,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         schema=vol.Schema(
             {
                 vol.Optional(CONF_ENTRY_ID): str,
-                vol.Required("payload"): dict,
+                vol.Required("payload"): _management_validator("validate_radio_payload"),
             }
         ),
     )

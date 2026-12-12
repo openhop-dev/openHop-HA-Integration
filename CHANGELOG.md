@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0
+
+- added mcp listener health, status and reason sensors plus a sustained failure alert blueprint
+- separated requested and modem-reported tx power without attributing node values to individual radios
+- added per-constellation satellite counts and bme680 gas resistance statistics in ohms
+- exposed repeater read-only password configuration and counted shared logins in complete acl client responses
+- added on-demand bundled release notes and optional neighbor ping results for automations
+- validated radio preamble length and explained pending configuration conflicts on radio and cad edits
+- excluded mcp listener addresses from monitoring and expanded diagnostics redaction
+- updated both dashboard examples and added a read-only release notes script
+
 ## 1.3.1
 
 - added mqtt session message and payload counters to the bundled comprehensive dashboard

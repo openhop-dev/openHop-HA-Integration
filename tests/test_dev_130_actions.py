@@ -139,6 +139,72 @@ class ActionTests(unittest.IsolatedAsyncioTestCase):
         data = metadata["schema"](data)
         return await handler(SimpleNamespace(data=data, return_response=True))
 
+    async def test_neighbor_ping_optional_trace_results_without_refresh(self):
+        handler, metadata = self.registry["ping_neighbor"]
+        self.assertEqual(metadata.get("supports_response"), "optional")
+        result = {"target_id": "0x01", "rtt_ms": 101.25, "rssi": -103, "snr_db": -2.5,
+                  "tag": 11, "path_hash_mode": 0, "path": ["0x01", "0x02"]}
+        self.request.return_value = {"success": True, "data": result}
+        self.assertEqual(await self.action("ping_neighbor", target_id="01"), result)
+        self.assertIsNone(await handler(SimpleNamespace(data={"target_id": "01"}, return_response=False)))
+        for reason in ("Neighbor ping requires 1- or 2-byte hashes", "Ping timeout after 10s"):
+            self.request.return_value = {"success": False, "error": reason}
+            with self.assertRaisesRegex(RuntimeError, reason):
+                await self.action("ping_neighbor", target_id="01")
+        self.refresh.assert_not_called()
+
+    async def test_shared_login_count_only_for_complete_on_demand_acl_results(self):
+        rows = [{"shared_login": True}, {"shared_login": False}]
+        payload = {"clients": rows, "count": 2, "store_errors": {}}
+        self.request.return_value = {"success": True, "data": payload}
+        result = await self.action("get_acl_clients", identity_name="repeater")
+        self.assertEqual(result.get("shared_login_count"), 1)
+        self.assertEqual(result["clients"], rows)
+        self.assertEqual(self.request.call_args.kwargs["params"], {"identity_name": "repeater"})
+        for invalid in ({"clients": [{}, {}]}, {"clients": [{"shared_login": 1}, rows[0]]},
+                        {"count": 3}, {"store_errors": {"repeater": "unavailable"}}):
+            self.request.return_value = {"success": True, "data": {**payload, **invalid}}
+            self.assertIsNone((await self.action("get_acl_clients")).get("shared_login_count"))
+        self.request.return_value = {"clients": [], "count": 0, "store_errors": {}}
+        self.assertEqual((await self.action("get_acl_clients"))["shared_login_count"], 0)
+        self.refresh.assert_not_called()
+
+    async def test_release_notes_are_installed_build_metadata_not_an_update_check(self):
+        self.assertIn("get_release_notes", self.registry.keys())
+        self.assertEqual(self.registry["get_release_notes"][1]["supports_response"], "only")
+        release = {"version": "1.2.3", "content": {"en": {"summary": "Example"}}}
+        for installed, applicable, record in (("v1.2.3", True, release), ("dev", False, release),
+                                               ("1.2.3", False, None)):
+            payload = {"installed": installed, "applicable": applicable, "release": record}
+            self.request.return_value = {"success": True, **payload, "other": "ignored"}
+            self.assertEqual(await self.action("get_release_notes"), payload)
+            self.assertEqual(self.request.call_args.args, ("GET", "/api/update/release_notes"))
+        for bad in ({"success": False, "error": "unsupported"}, {},
+                    {"installed": "dev", "applicable": "false", "release": release},
+                    {"installed": "1.2.3", "applicable": True, "release": None}):
+            self.request.return_value = bad
+            with self.assertRaises(RuntimeError):
+                await self.action("get_release_notes")
+        self.refresh.assert_not_called()
+
+    async def test_preamble_validation_in_service_and_direct_client(self):
+        for invalid in (False, True, 0, 256, 1.1, float("nan"), float("inf"), "eight", None):
+            body = {"preamble_length": invalid}
+            with self.assertRaises(Invalid):
+                await self.action("update_radio_config", payload=body)
+            with self.assertRaises(self.error):
+                await self.api.async_update_radio_config(body)
+        self.request.assert_not_called()
+        for length in (1, 8.0, "32", 255):
+            body = {"radio_id": "example", "preamble_length": length}
+            await self.action("update_radio_config", payload=body)
+            sent = self.request.call_args.kwargs["json_body"]
+            self.assertEqual(sent, {"radio_id": "example", "preamble_length": int(length)})
+            self.assertIs(type(sent["preamble_length"]), int)
+            self.assertIs(body["preamble_length"], length)
+        await self.action("update_radio_config", payload={"tx_power": 0})
+        self.assertEqual(self.request.call_args.kwargs["json_body"], {"tx_power": 0})
+
     async def test_default_queries_and_response_shapes_no_refresh(self):
         cases = [
             ("get_radio_packet_rates", "/api/radio_packet_rates", {"hours": 24}),
@@ -322,6 +388,17 @@ class ActionTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(RuntimeError):
                     await self.action(name)
             response.status = 200
+        response.status = 409
+        response.payload = {"success": False, "error_code": "pending_radio_configuration"}
+        for name, data in (("update_radio_config", {"payload": {"preamble_length": 8}}),
+                           ("save_cad_settings", {"peak": 1, "min_val": 2})):
+            count = len(calls)
+            with self.assertRaisesRegex(RuntimeError, "Restart or restore the pending radio configuration"):
+                await self.action(name, **data)
+            self.assertEqual(len(calls), count + 1)
+        response.payload = {"error_code": "other"}
+        with self.assertRaisesRegex(RuntimeError, "HTTP 409"):
+            await self.action("update_radio_config", payload={"preamble_length": 8})
         self.refresh.assert_not_called()
 
     async def test_polling_endpoint_set_unchanged_and_fatal_distinction(self):
@@ -335,6 +412,8 @@ class ActionTests(unittest.IsolatedAsyncioTestCase):
         result = await self.api.async_fetch_all()
         self.assertNotIn("radio_packet_rates", result)
         self.assertNotIn("companion_stats", result)
+        self.assertFalse({"async_get_release_notes", "async_get_acl_clients", "async_ping_neighbor"}
+                         & {name for name, _ in calls})
         self.assertTrue(all(not kwargs.get("radio_id") for _, kwargs in calls))
         for error_name in ("PyMCRepeaterApiError", "PyMCRepeaterCannotConnect", "PyMCRepeaterAuthenticationError"):
             self.api.async_get_noise_floor_stats = AsyncMock(side_effect=self.ns[error_name]("Example failure"))

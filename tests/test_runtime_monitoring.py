@@ -148,6 +148,19 @@ class RuntimeMonitoringTests(unittest.TestCase):
         reading['data']['battery_percent'] = float('nan')
         self.assertFalse(entity.available)
 
+        # BME680 omits resistance until the heater stabilizes.
+        reading.update(name='environment', type='bme680', data={'gas_resistance_ohm': 45821})
+        gas = ns['PyMCExternalSensorMetricSensor'](entry, coordinator, reading, 'gas_resistance_ohm')
+        self.assertEqual(gas._attr_native_unit_of_measurement, 'Ω')
+        self.assertEqual(gas._attr_state_class, 'measurement')
+        self.assertIsNone(gas._attr_device_class)
+        self.assertTrue(gas.available)
+        self.assertEqual(gas.native_value, 45821)
+        reading['timestamp'] = 1
+        self.assertFalse(gas.available)
+        reading.update(timestamp=helpers['time'](), data={})
+        self.assertFalse(gas.available)
+
     def test_snapshot_discovery_late_sources_removal_and_stable_ids(self):
         import json
         helpers = runpy.run_path(str(COMPONENT / 'monitoring.py'))

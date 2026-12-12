@@ -18,6 +18,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import slugify
 
 from .const import DOMAIN
+from .monitoring import acl_read_only_password
 from .sensor import (
     PyMCBaseEntity,
     _companion_items,
@@ -43,6 +44,39 @@ def _any_mqtt_connected(data: dict[str, Any]) -> bool:
 
 
 BINARY_SENSORS: tuple[PyMCBinarySensorDescription, ...] = (
+    PyMCBinarySensorDescription(
+        key="mcp_enabled",
+        translation_key="mcp_enabled",
+        name="MCP enabled",
+        icon="mdi:server",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: _nested(data, "stats", "mcp", "enabled"),
+    ),
+    PyMCBinarySensorDescription(
+        key="mcp_running",
+        translation_key="mcp_running",
+        name="MCP running",
+        icon="mdi:server-network",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: _nested(data, "stats", "mcp", "running"),
+    ),
+    PyMCBinarySensorDescription(
+        key="mcp_problem",
+        translation_key="mcp_problem",
+        name="MCP problem",
+        icon="mdi:server-network-off",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        value_fn=lambda data: _nested(data, "stats", "mcp", "problem"),
+    ),
+    PyMCBinarySensorDescription(
+        key="acl_read_only_password",
+        translation_key="acl_read_only_password",
+        name="ACL read-only password configured",
+        icon="mdi:lock-check-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=acl_read_only_password,
+    ),
     PyMCBinarySensorDescription(
         key="radio_problem",
         translation_key="radio_problem",

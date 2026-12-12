@@ -1,9 +1,16 @@
-# Dashboard management workflows (1.3.0)
+# Dashboard management workflows
 
 The [single-view dashboard](../dashboards/openhop_repeater_dashboard.yaml) uses
 built-in cards and [companion scripts](../examples/openhop_dashboard_scripts.yaml).
 It does not create fictional control entities. The compact view adds only a
 read-only update check and this guide. No schedule is enabled.
+
+The comprehensive view's **Bundled release notes** button calls
+`script.openhop_example_get_release_notes`. It summarizes the local notes
+and distinguishes an installed release from a preview or missing resource.
+Inspect the script trace for the structured text. This is not a GitHub check
+and does not install anything. Remove the button on older Repeaters without
+`/api/update/release_notes`.
 
 ## Install and select the target
 

@@ -20,6 +20,42 @@ def finite_number(value: Any) -> float | None:
     return number if isfinite(number) else None
 
 
+def acl_read_only_password(data: dict[str, Any]) -> bool | None:
+    """Use the Repeater ACL only, never a room or a matching short hash."""
+    info = data.get("acl_info")
+    if not isinstance(info, dict) or info.get("error") or info.get("success") is False:
+        return None
+    rows = info.get("acls")
+    if not isinstance(rows, list):
+        return None
+    owners = [row for row in rows if isinstance(row, dict) and row.get("type") == "repeater"]
+    if len(owners) != 1:
+        return None
+    configured = owners[0].get("has_ro_password")
+    return configured if isinstance(configured, bool) else None
+
+
+GNSS_SYSTEMS = {
+    "gps": "GPS", "glonass": "GLONASS", "galileo": "Galileo", "beidou": "BeiDou",
+    "qzss": "QZSS", "navic": "NavIC", "sbas": "SBAS", "unknown": "Unknown",
+}
+
+
+def gnss_counts(gps: Any) -> dict[str, int]:
+    """Count used PRNs within each reported system, never across constellations."""
+    if not isinstance(gps, dict) or gps.get("error") or gps.get("success") is False:
+        return {}
+    satellites = gps.get("satellites")
+    groups = satellites.get("used_by_constellation") if isinstance(satellites, dict) else None
+    if not isinstance(groups, dict):
+        return {}
+    return {
+        system: len(prns) for system, prns in groups.items()
+        if system in GNSS_SYSTEMS and isinstance(prns, list)
+        and all(isinstance(prn, str) and prn.strip() for prn in prns)
+    }
+
+
 def reading_age(reading: dict, *, now: float | None = None) -> float | None:
     """Return source age; absent, naive or future timestamps are unknown."""
     value = reading.get("timestamp")

@@ -1,5 +1,35 @@
 # Operational monitoring
 
+## Repeater dev additions in 1.4.0
+
+These diagnostics use existing `/api/stats`, `/api/gps`, GPS stream and
+`/api/acl_info` data. They were aligned with [Repeater dev at 1611ee3](https://github.com/openhop-dev/openhop_repeater/tree/1611ee3f95f24ae16d5f49ae039f3fb51597b262).
+Older versions may omit fields. Unknown does not mean zero, off or healthy.
+
+- **MCP enabled** is the configured switch, not proof of connectivity. **MCP
+  running** reflects the reported listener state. **MCP problem** is on only
+  for an enabled listener reporting `failed` or `stopped`. **MCP status**
+  and **MCP reason** expose known state/reason codes, not log text, endpoint
+  addresses or permissions. This is not an external reachability test. Manage
+  the listener in the Repeater WebUI; no owner session is needed for monitoring.
+- **Requested TX power** and **Modem TX power** are parent diagnostics in dBm
+  from `config.radio.tx_power` and `config.radio.tx_power_actual`. A zero is
+  valid. A missing modem report stays unknown, never copied from the request.
+  Neither is measured RF output or a power reading for every child radio.
+- **GNSS … used** counts entries in each reported `satellites.used_by_constellation`
+  list, independently of the existing GPS total. GPS, GLONASS, Galileo, BeiDou,
+  QZSS, NavIC, SBAS and unknown groups are discovered when reported. An empty
+  list is zero; when a group disappears its entity becomes unavailable.
+- **BME680** `gas_resistance_ohm` uses Ω and measurement statistics. This is
+  raw resistance, not an air quality index. A missing or stale reading is
+  unavailable. Replace the dashboard's example `environment` ID with yours.
+- **ACL read-only password configured** reports only the Repeater's
+  `has_ro_password` flag, not a room password or an access policy. The
+  `get_acl_clients` action returns per-row `shared_login` when supported and
+  `shared_login_count` for complete results without storage errors. This counts
+  rows using a shared guest or read-only login, not all saved entries. Missing
+  flags are not treated as false. Client lists are never added to polling.
+
 ## Radio support and limitations
 
 Radio child devices use the exact stable backend radio ID, linked to the parent
